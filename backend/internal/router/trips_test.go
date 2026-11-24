@@ -238,7 +238,7 @@ func TestTripOverrideAndCopy(t *testing.T) {
 	e.expect(e.do("POST", trips+"/"+id+"/override", f.tm, map[string]string{"status": "started"}), 400, "validation_failed")
 	e.expect(e.do("POST", trips+"/"+id+"/override", f.tm, map[string]string{"status": "started", "reason": "Driver phone not working"}), 200, "")
 	e.expect(e.do("POST", trips+"/"+id+"/override", f.tm, map[string]string{"status": "completed", "reason": "Reached school"}), 200, "")
-	e.expect(e.do("POST", trips+"/"+id+"/override", f.tm, map[string]string{"status": "cancelled", "reason": "x"}), 409, "invalid_transition")
+	e.expect(e.do("POST", trips+"/"+id+"/override", f.tm, map[string]string{"status": "started", "reason": "x"}), 409, "invalid_transition")
 	var n int
 	_ = e.pool.QueryRow(context.Background(), `SELECT count(*) FROM audit_logs WHERE action = 'trip.override'`).Scan(&n)
 	if n != 2 {
@@ -258,6 +258,20 @@ func TestTripOverrideAndCopy(t *testing.T) {
 		t.Errorf("copying twice must not duplicate: %v", again.data())
 	}
 	e.expect(e.do("POST", trips+"/copy", f.tm, map[string]any{"from_date": f.today, "to_dates": []string{f.today}}), 400, "validation_failed")
+
+	// A completed trip can be cancelled to correct the record (reason required), without telling parents.
+	e.expect(e.do("POST", trips+"/"+id+"/override", f.tm, map[string]string{"status": "cancelled"}), 400, "validation_failed")
+	r := e.do("POST", trips+"/"+id+"/override", f.tm, map[string]string{"status": "cancelled", "reason": "Marked completed by mistake"})
+	e.expect(r, 200, "")
+	if r.data()["status"] != "cancelled" || r.data()["cancel_reason"] != "Marked completed by mistake" {
+		t.Errorf("cancelled completed trip = %v", r.data())
+	}
+	var parentNotes int
+	_ = e.pool.QueryRow(context.Background(), `SELECT count(*) FROM notifications WHERE trip_id = $1 AND type = 'trip_cancelled'`, id).Scan(&parentNotes)
+	if parentNotes != 0 {
+		t.Errorf("parents notified about a corrected completed trip: %d", parentNotes)
+	}
+	e.expect(e.do("POST", trips+"/"+id+"/override", f.tm, map[string]string{"status": "cancelled", "reason": "x"}), 409, "invalid_transition")
 }
 
 func TestBulkTripsAndCalendar(t *testing.T) {

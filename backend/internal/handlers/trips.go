@@ -680,7 +680,9 @@ func (a *API) CancelTrip(w http.ResponseWriter, r *http.Request) {
 }
 
 // OverrideTrip lets an admin force a trip's status (e.g. the driver's phone died):
-// start a scheduled/confirmed trip today, complete or cancel any open trip.
+// start a scheduled/confirmed trip today, complete or cancel any open trip. A
+// completed trip can also be cancelled, to correct the record (e.g. it was marked
+// completed but never ran); parents are not notified of that correction.
 func (a *API) OverrideTrip(w http.ResponseWriter, r *http.Request) {
 	schoolID := chi.URLParam(r, "schoolID")
 	id, ok := idParam(w, r, "tripID")
@@ -715,8 +717,12 @@ func (a *API) OverrideTrip(w http.ResponseWriter, r *http.Request) {
 			if err := a.requireToday(r.Context(), t); err != nil {
 				return "", err
 			}
-		case models.TripCompleted, models.TripCancelled:
+		case models.TripCompleted:
 			if !open && t.Status != models.TripStarted {
+				return "", invalidTransition(t, req.Status)
+			}
+		case models.TripCancelled:
+			if !open && t.Status != models.TripStarted && t.Status != models.TripCompleted {
 				return "", invalidTransition(t, req.Status)
 			}
 		}
@@ -728,11 +734,13 @@ func (a *API) adminTransition(w http.ResponseWriter, r *http.Request, schoolID, 
 	decide func(*models.Trip) (string, error), reason, action string) {
 	ctx := r.Context()
 	var after *models.Trip
+	var from string
 	err := a.Store.InTx(ctx, func(q store.DBTX) error {
 		t, err := store.GetTrip(ctx, q, schoolID, id)
 		if err != nil {
 			return err
 		}
+		from = t.Status
 		to, err := decide(t)
 		if err != nil {
 			return err
@@ -747,7 +755,15 @@ func (a *API) adminTransition(w http.ResponseWriter, r *http.Request, schoolID, 
 		writeTripError(w, r, err)
 		return
 	}
-	a.publishTripStatus(r, after)
+	if from == models.TripCompleted {
+		// Correcting a finished trip's record: update live views, but don't tell
+		// parents "today's trip has been cancelled" about a trip that already ran.
+		if err := a.Live.TripStatusChanged(ctx, after.SchoolID, after.ID, after.Status); err != nil {
+			internalErrorLog(r, err)
+		}
+	} else {
+		a.publishTripStatus(r, after)
+	}
 	httpx.JSON(w, http.StatusOK, after)
 }
 

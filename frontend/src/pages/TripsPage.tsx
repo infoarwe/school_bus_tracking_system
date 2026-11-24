@@ -525,7 +525,7 @@ function Trips({ schoolId }: { schoolId: string }) {
                     {t.bus || t.driver ? 'Edit' : 'Assign'}
                   </Button>
                 )}
-                {(isOpen(t) || t.status === 'started') && (
+                {(isOpen(t) || t.status === 'started' || t.status === 'completed') && (
                   <Dropdown
                     menu={{
                       items: [
@@ -535,19 +535,23 @@ function Trips({ schoolId }: { schoolId: string }) {
                         ...(isOpen(t) && t.driver
                           ? [{ key: 'replace_driver', label: 'Replace driver' }]
                           : []),
-                        ...(isOpen(t) && t.bus ? [{ key: 'replace_bus', label: 'Replace bus' }] : []),
+                        ...(isOpen(t) && t.bus
+                          ? [{ key: 'replace_bus', label: 'Replace bus' }]
+                          : []),
                         ...(isOpen(t) || t.status === 'started'
                           ? [{ type: 'divider' as const }]
                           : []),
                         ...(isOpen(t)
                           ? [{ key: 'cancel', label: 'Cancel trip', danger: true }]
                           : []),
-                        { type: 'divider' as const },
+                        ...(t.status !== 'completed' ? [{ type: 'divider' as const }] : []),
                         ...(isOpen(t) && t.trip_date === today
                           ? [{ key: 'started', label: 'Override: mark started' }]
                           : []),
-                        { key: 'completed', label: 'Override: mark completed' },
-                        ...(t.status === 'started'
+                        ...(t.status !== 'completed'
+                          ? [{ key: 'completed', label: 'Override: mark completed' }]
+                          : []),
+                        ...(t.status === 'started' || t.status === 'completed'
                           ? [{ key: 'cancelled', label: 'Override: cancel', danger: true }]
                           : []),
                       ],
@@ -1054,11 +1058,14 @@ function ReasonModal({
   const { message } = App.useApp()
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
+  const correcting = action === 'cancelled' && trip.status === 'completed'
   const titles = {
     cancel: 'Cancel trip',
     started: 'Override: mark as started',
     completed: 'Override: mark as completed',
-    cancelled: 'Override: cancel a trip in progress',
+    cancelled: correcting
+      ? 'Override: cancel a completed trip'
+      : 'Override: cancel a trip in progress',
   }
 
   async function submit() {
@@ -1088,11 +1095,19 @@ function ReasonModal({
       onOk={() => void submit()}
       onCancel={onClose}
     >
-      {action !== 'cancel' && (
+      {correcting ? (
         <Typography.Paragraph type="secondary">
-          Use an override only when the driver cannot update the trip themselves. It is recorded in
+          Corrects the record of a trip that was marked completed but did not run as planned.
+          Parents are not notified. The change and its reason are kept in the trip's activity and
           the audit log.
         </Typography.Paragraph>
+      ) : (
+        action !== 'cancel' && (
+          <Typography.Paragraph type="secondary">
+            Use an override only when the driver cannot update the trip themselves. It is recorded
+            in the audit log.
+          </Typography.Paragraph>
+        )
       )}
       <Input.TextArea
         rows={3}
@@ -1211,12 +1226,21 @@ function ReplaceDriverModal({
         {trip.scheduled_start_at && trip.scheduled_end_at && (
           <>
             {' '}
-            Scheduled {new Date(trip.scheduled_start_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}–
-            {new Date(trip.scheduled_end_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.
+            Scheduled{' '}
+            {new Date(trip.scheduled_start_at).toLocaleTimeString([], {
+              hour: '2-digit',
+              minute: '2-digit',
+            })}
+            –
+            {new Date(trip.scheduled_end_at).toLocaleTimeString([], {
+              hour: '2-digit',
+              minute: '2-digit',
+            })}
+            .
           </>
         )}{' '}
-        The new driver is checked for a conflict at that exact time; the current driver is unaffected
-        if the replacement fails.
+        The new driver is checked for a conflict at that exact time; the current driver is
+        unaffected if the replacement fails.
       </Typography.Paragraph>
       <Form form={form} layout="vertical" onFinish={(v) => void submit(v)}>
         <Form.Item name="driver_id" label="New driver" rules={[{ required: true }]}>
@@ -1276,8 +1300,8 @@ function ReplaceBusModal({
       onCancel={onClose}
     >
       <Typography.Paragraph type="secondary">
-        Current bus: <strong>{trip.bus?.vehicle_number ?? 'none'}</strong>. The new bus is checked for
-        a conflict at this trip's exact scheduled time; the current bus is unaffected if the
+        Current bus: <strong>{trip.bus?.vehicle_number ?? 'none'}</strong>. The new bus is checked
+        for a conflict at this trip's exact scheduled time; the current bus is unaffected if the
         replacement fails.
       </Typography.Paragraph>
       <Form form={form} layout="vertical" onFinish={(v) => void submit(v)}>

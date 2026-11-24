@@ -7,6 +7,7 @@ import {
   Divider,
   Empty,
   Flex,
+  Segmented,
   Select,
   Space,
   Table,
@@ -106,6 +107,20 @@ export function RouteBadge({ trip }: { trip: Trip }) {
   )
 }
 
+type StatusFilter = 'all' | 'not_started' | 'in_progress' | 'completed' | 'cancelled'
+
+const statusFilters: { value: StatusFilter; label: string; match: (t: Trip) => boolean }[] = [
+  { value: 'all', label: 'All', match: () => true },
+  {
+    value: 'not_started',
+    label: 'Not started',
+    match: (t) => t.status === 'scheduled' || t.status === 'confirmed',
+  },
+  { value: 'in_progress', label: 'In progress', match: (t) => t.status === 'started' },
+  { value: 'completed', label: 'Completed', match: (t) => t.status === 'completed' },
+  { value: 'cancelled', label: 'Cancelled', match: (t) => t.status === 'cancelled' },
+]
+
 export function TripTable({
   rows,
   loading,
@@ -123,12 +138,14 @@ export function TripTable({
   time: Clock
   onOpen: (id: string) => void
 }) {
-  return (
+  const [status, setStatus] = useState<StatusFilter>('all')
+  const shown = rows.filter(statusFilters.find((f) => f.value === status)!.match)
+  const table = (
     <Table<Trip>
       rowKey="id"
       size="small"
       loading={loading}
-      dataSource={rows}
+      dataSource={shown}
       pagination={compact ? false : { pageSize: 10, hideOnSinglePage: true }}
       scroll={{ x: compact ? 620 : 820 }}
       rowClassName={(t) => (t.status === 'cancelled' ? 'row-muted' : '')}
@@ -165,7 +182,11 @@ export function TripTable({
         },
         { title: 'Route', render: (_, t) => <RouteBadge trip={t} /> },
         show === 'bus'
-          ? { title: 'Bus', width: 130, render: (_, t: Trip) => t.bus?.vehicle_number ?? <Tag>Unassigned</Tag> }
+          ? {
+              title: 'Bus',
+              width: 130,
+              render: (_, t: Trip) => t.bus?.vehicle_number ?? <Tag>Unassigned</Tag>,
+            }
           : {
               title: 'Driver',
               width: 170,
@@ -205,6 +226,23 @@ export function TripTable({
         },
       ]}
     />
+  )
+  // Compact tables (overview cards) show a few rows; no filter there.
+  if (compact) return table
+  return (
+    <Flex vertical gap="small">
+      <Segmented<StatusFilter>
+        size="small"
+        value={status}
+        onChange={setStatus}
+        options={statusFilters.map((f) => ({
+          value: f.value,
+          label: `${f.label} (${rows.filter(f.match).length})`,
+        }))}
+        style={{ alignSelf: 'flex-start' }}
+      />
+      {table}
+    </Flex>
   )
 }
 
