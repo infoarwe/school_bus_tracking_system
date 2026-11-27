@@ -129,6 +129,7 @@ func run() error {
 		Senders:              senders,
 	}
 	go jobs.Announcements(ctx, 30*time.Second, api.SendDueAnnouncements)
+	go jobs.AutoClose(ctx, time.Minute, api.RunDueAutoClose)
 
 	handler := router.New(router.Deps{
 		CORSOrigins: cfg.CORSOrigins,

@@ -54,6 +54,15 @@ func Announcements(ctx context.Context, every time.Duration, sendDue func(contex
 	})
 }
 
+// AutoClose runs each school's due auto-close jobs (complete trips left open).
+func AutoClose(ctx context.Context, every time.Duration, runDue func(context.Context) error) {
+	tick(ctx, every, func() {
+		if err := runDue(ctx); err != nil {
+			slog.Error("auto-close", "err", err)
+		}
+	})
+}
+
 func tick(ctx context.Context, every time.Duration, fn func()) {
 	t := time.NewTicker(every)
 	defer t.Stop()

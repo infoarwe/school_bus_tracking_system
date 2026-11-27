@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: School Bus Tracking API
-  version: 0.28.0
+  version: 0.29.0
   description: |
     API for the School Bus Tracking admin web and the Android Driver and Parent apps.
 
@@ -170,6 +170,9 @@ info:
     released by the driver.
 
     ## Changelog
+    - 0.29.0: Settings → Auto-close (admin web, additive): `GET/PUT /schools/{id}/settings/auto-close` and
+      `POST .../auto-close/run`. Daily morning/evening jobs complete trips left `started`/`confirmed`. For the apps:
+      such a trip may now turn `completed` without the driver ending it (status history role `system`).
     - 0.28.0: `POST /schools/{id}/trips/{tripID}/override` (admin web) also accepts `cancelled` for a completed trip,
       to correct its record; no parent notification for that case. Nothing else changed.
     - 0.27.0: Reports preview (admin web, additive): `data.links` per row and `link` on columns, so Trip, Route, Bus and
@@ -2790,6 +2793,90 @@ paths:
             application/json:
               schema: { type: object, properties: { data: { type: array, items: { $ref: "#/components/schemas/BusLocation" } } } }
 
+  /api/v1/schools/{schoolID}/settings/auto-close:
+    parameters:
+      - { $ref: "#/components/parameters/SchoolID" }
+    get:
+      tags: [Settings]
+      summary: Auto-close jobs and their recent runs (Super Admin, School Admin)
+      description: |
+        Two daily jobs complete trips a driver left open (status `started` or `confirmed`). The morning job closes
+        today's Morning Pickup trips, the evening job all of today's remaining trips. Times are HH:MM in the school's
+        time zone; both are off by default. Closed trips get a status-history line and a `trip.auto_complete` audit
+        entry (role `system` for scheduled runs); parents are not notified. `scheduled` trips are left alone.
+      operationId: getAutoCloseSettings
+      responses:
+        "200":
+          description: Settings and the last 10 runs.
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { $ref: "#/components/schemas/AutoCloseSettingsWithRuns" } } }
+              example:
+                data:
+                  morning_enabled: true
+                  morning_time: "10:00"
+                  evening_enabled: true
+                  evening_time: "19:00"
+                  recent_runs: [{ run_date: "2026-11-27", slot: morning, manual: false, run_by_name: null, trip_count: 2, ran_at: "2026-11-27T04:30:12Z" }]
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      tags: [Settings]
+      summary: Change the auto-close jobs (Super Admin, School Admin)
+      description: Audited as `settings.auto_close_update`. Returns the same shape as GET.
+      operationId: updateAutoCloseSettings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AutoCloseSettings" }
+            example: { morning_enabled: true, morning_time: "10:00", evening_enabled: true, evening_time: "19:00" }
+      responses:
+        "200":
+          description: Saved.
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { $ref: "#/components/schemas/AutoCloseSettingsWithRuns" } } }
+        "400": { $ref: "#/components/responses/ValidationFailed" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/v1/schools/{schoolID}/settings/auto-close/run:
+    parameters:
+      - { $ref: "#/components/parameters/SchoolID" }
+    post:
+      tags: [Settings]
+      summary: Run an auto-close job now (Super Admin, School Admin)
+      description: Runs one job for today right away. It does not replace the day's scheduled run.
+      operationId: runAutoCloseNow
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [slot]
+              properties: { slot: { type: string, enum: [morning, evening] } }
+            example: { slot: morning }
+      responses:
+        "200":
+          description: How many trips were completed.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      slot: { type: string }
+                      run_date: { type: string, format: date }
+                      trip_count: { type: integer }
+              example: { data: { slot: morning, run_date: "2026-11-27", trip_count: 3 } }
+        "400": { $ref: "#/components/responses/ValidationFailed" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /api/v1/schools/{schoolID}/settings/tracking:
     parameters:
       - { $ref: "#/components/parameters/SchoolID" }
@@ -3823,6 +3910,30 @@ components:
     PageSize: { name: page_size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
 
   schemas:
+    AutoCloseSettings:
+      type: object
+      required: [morning_enabled, morning_time, evening_enabled, evening_time]
+      properties:
+        morning_enabled: { type: boolean }
+        morning_time: { type: string, example: "10:00", description: "HH:MM, school time zone" }
+        evening_enabled: { type: boolean }
+        evening_time: { type: string, example: "19:00" }
+    AutoCloseSettingsWithRuns:
+      allOf:
+        - $ref: "#/components/schemas/AutoCloseSettings"
+        - type: object
+          properties:
+            recent_runs:
+              type: array
+              items:
+                type: object
+                properties:
+                  run_date: { type: string, format: date }
+                  slot: { type: string, enum: [morning, evening] }
+                  manual: { type: boolean }
+                  run_by_name: { type: string, nullable: true }
+                  trip_count: { type: integer }
+                  ran_at: { type: string, format: date-time }
     RouteSnapshot:
       type: object
       required: [trip_id, status, has_image, polyline, distance_m, point_count, error]

@@ -13,6 +13,7 @@ import {
   Tabs,
   Typography,
 } from 'antd'
+import AutoCloseSettingsCard from '../components/AutoCloseSettingsCard'
 import BrandingSettingsCard from '../components/BrandingSettingsCard'
 import LoadingOrError from '../components/LoadingOrError'
 import PageHeader from '../components/PageHeader'
@@ -26,7 +27,7 @@ import { applyApiErrors } from '../utils/formErrors'
 
 // School settings. Sprint 8 adds geofence defaults, retention and more; maps keys come first
 // because every school uses its own Google Maps keys.
-const tabs = ['maps', 'tracking', 'push', 'branding'] as const
+const tabs = ['maps', 'tracking', 'auto-close', 'push', 'branding'] as const
 type Tab = (typeof tabs)[number]
 
 // One tab per area; ?tab= keeps the choice in the URL (links such as "Open Settings → Maps").
@@ -53,6 +54,11 @@ export default function SettingsPage() {
                 key: 'tracking',
                 label: 'Live tracking',
                 children: <TrackingSettingsCard schoolId={schoolId} />,
+              },
+              {
+                key: 'auto-close',
+                label: 'Auto-close',
+                children: <AutoCloseSettingsCard schoolId={schoolId} />,
               },
               {
                 key: 'push',

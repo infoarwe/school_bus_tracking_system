@@ -166,6 +166,10 @@ func (e *env) bodyFor(ep endpoint, owner *tenant, reps map[string]map[string]any
 		return map[string]any{"password": "NewPassword@123"}
 	case strings.HasSuffix(p, "/cancel"):
 		return map[string]any{"reason": "isolation test"}
+	case strings.HasSuffix(p, "/auto-close/run"):
+		return map[string]any{"slot": "evening"}
+	case strings.HasSuffix(p, "/settings/auto-close"):
+		return map[string]any{"morning_enabled": true, "morning_time": "10:00", "evening_enabled": true, "evening_time": "19:00"}
 	case strings.HasSuffix(p, "/override"):
 		return map[string]any{"status": "completed", "reason": "isolation test"}
 	case strings.HasSuffix(p, "/delays"):

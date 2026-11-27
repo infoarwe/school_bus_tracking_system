@@ -95,3 +95,43 @@ export const brandingApi = {
   removeLogo: (schoolId: string) =>
     send<Branding>('delete', `/api/v1/schools/${schoolId}/settings/branding/logo`),
 }
+
+/** Settings → Auto-close: daily jobs that complete trips the driver left open. */
+export interface AutoCloseSettings {
+  /** Morning job: today's Morning Pickup trips still started or confirmed. */
+  morning_enabled: boolean
+  /** HH:MM, school time zone. */
+  morning_time: string
+  /** Evening job: all of today's trips still started or confirmed. */
+  evening_enabled: boolean
+  evening_time: string
+}
+
+export interface AutoCloseRun {
+  run_date: string
+  slot: 'morning' | 'evening'
+  manual: boolean
+  run_by_name: string | null
+  trip_count: number
+  ran_at: string
+}
+
+export const autoCloseApi = {
+  get: (schoolId: string) =>
+    getData<AutoCloseSettings & { recent_runs: AutoCloseRun[] }>(
+      `/api/v1/schools/${schoolId}/settings/auto-close`,
+    ),
+  update: (schoolId: string, body: AutoCloseSettings) =>
+    send<AutoCloseSettings & { recent_runs: AutoCloseRun[] }>(
+      'put',
+      `/api/v1/schools/${schoolId}/settings/auto-close`,
+      body,
+    ),
+  /** Runs one job for today now; the scheduled run still happens at its time. */
+  runNow: (schoolId: string, slot: AutoCloseRun['slot']) =>
+    send<{ slot: string; run_date: string; trip_count: number }>(
+      'post',
+      `/api/v1/schools/${schoolId}/settings/auto-close/run`,
+      { slot },
+    ),
+}
